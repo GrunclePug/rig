@@ -78,7 +78,7 @@ func main() {
 | `tty` | Linux `TCGETS` `IsTerminal`/`IsTerminalFD`, child-safe `CatchSIGPIPE`, `IsBrokenPipe`, and `SafeWriter`. |
 | `execsys` | Root-boundary `CleanEnv`/`ScrubEnv`, `VerifyCaller`/`VerifyCallerWith`, and strict positional `Spec.Parse` without `flag.FlagSet`. |
 | `flexflag` | Interspersed `flag.FlagSet` parsing (`Parse`) that distinguishes flag values of `"--"` from the `"--"` terminator and preserves `fs.Args()`. |
-| `selfupdate` | GitHub release lookup, strict semver comparison, HTTPS/size-capped downloads, SHA-256 verification, and atomic binary replacement with injectable target validation and install hooks. |
+| `selfupdate` | GitHub release lookup, strict semver comparison, HTTPS/size-capped downloads that give up when they stall, SHA-256 verification, and atomic binary replacement with injectable target validation and install hooks. |
 | `teststub` | Sandboxed fake-`PATH` executable stub harness (`Write`, `WriteLogged`, `WriteExit`, `PassThrough`, `PrependPATH`, `IsolatePATH`, `Calls`) for `go test`. |
 
 ## Development

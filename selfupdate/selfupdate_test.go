@@ -522,6 +522,10 @@ func TestRateLimited(t *testing.T) {
 			if got, _, err := u.Download(t.Context(), rel); err != nil || string(got) != binary {
 				t.Errorf("got %q, %v", got, err)
 			}
+			// A program with several assets asks for the others too.
+			if url, err := rel.AssetURL("other"); err != nil || url != "https://github.com/o/app/releases/download/v1.2.3/other" {
+				t.Errorf("got %q, %v", url, err)
+			}
 		})
 	}
 }

@@ -160,6 +160,9 @@ func VerifySHA256(data []byte, wantHex string) error {
 type Release struct {
 	TagName string  `json:"tag_name"`
 	Assets  []Asset `json:"assets"`
+
+	// downloads is where the assets of a release that lists none are.
+	downloads string
 }
 
 // Asset is a single file attached to a GitHub release.
@@ -180,17 +183,18 @@ func (r Release) AssetURL(name string) (string, error) {
 			return a.URL, nil
 		}
 	}
+	if r.downloads != "" {
+		return r.downloads + name, nil
+	}
 	return "", fmt.Errorf("selfupdate: release %s has no asset %s", r.TagName, name)
 }
 
-// NewHTTPClient builds an *http.Client with a 30-second response header timeout
-// (when transport is nil) and a redirect policy capped at 10 redirects that
+// NewHTTPClient builds an *http.Client that gives up after 30 seconds without
+// data (when transport is nil), with a redirect policy capped at 10 redirects that
 // refuses non-HTTPS redirect targets unless allowHTTP is true.
 func NewHTTPClient(transport http.RoundTripper, allowHTTP bool) *http.Client {
 	if transport == nil {
-		t := http.DefaultTransport.(*http.Transport).Clone()
-		t.ResponseHeaderTimeout = 30 * time.Second
-		transport = t
+		transport = GiveUpStalled(http.DefaultTransport, 30*time.Second)
 	}
 	return &http.Client{
 		Transport:     transport,
@@ -307,7 +311,8 @@ func New(cfg Config) (*Updater, error) {
 
 // Latest fetches and validates the latest GitHub release metadata. GitHub's API
 // takes 60 anonymous requests an hour from an address; past that, the release
-// comes from the website instead, and lists only the configured assets.
+// comes from the website instead, and lists no assets: [Release.AssetURL] then
+// knows where they would be.
 func (u *Updater) Latest(ctx context.Context) (*Release, error) {
 	data, err := u.fetch(ctx, u.cfg.ReleaseURL)
 	var status *statusError
@@ -351,12 +356,9 @@ func (u *Updater) latestFromWebsite(ctx context.Context) (*Release, error) {
 	}
 	resp.Body.Close()
 	_, tag, ok := strings.Cut(resp.Header.Get("Location"), "/releases/tag/")
-	rel := &Release{TagName: tag}
+	rel := &Release{TagName: tag, downloads: releases + "download/" + tag + "/"}
 	if _, valid := rel.Version(); !ok || !valid {
 		return nil, fmt.Errorf("%slatest: %s to %q", releases, resp.Status, resp.Header.Get("Location"))
-	}
-	for _, name := range []string{u.cfg.AssetName, u.cfg.ChecksumsName} {
-		rel.Assets = append(rel.Assets, Asset{Name: name, URL: releases + "download/" + tag + "/" + name})
 	}
 	return rel, nil
 }
