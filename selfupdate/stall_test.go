@@ -26,6 +26,12 @@ func TestGiveUpStalled(t *testing.T) {
 				time.Sleep(100 * time.Millisecond)
 			}
 		}, "xxxxxx", ""},
+		{"slow to start", func(w http.ResponseWriter, _ *http.Request) {
+			time.Sleep(200 * time.Millisecond)
+			w.(http.Flusher).Flush()
+			time.Sleep(200 * time.Millisecond)
+			io.WriteString(w, "x")
+		}, "x", ""},
 		{"no response", func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, "", "no data for 300ms"},
 		{"half a body", func(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, "half")
