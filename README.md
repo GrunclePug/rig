@@ -14,7 +14,7 @@ Shared Linux OS and CLI plumbing library for Go command-line tools.
 * **Real TTY and safe SIGPIPE**: uses the Linux `TCGETS` ioctl instead of `os.ModeCharDevice`, installs `signal.Notify` handlers that never leak `SIG_IGN` to child processes, and provides a broken-pipe-absorbing writer.
 * **Privileged boundary helpers**: scrubs environments to a fixed root allowlist, cross-checks `SUDO_USER` against `SUDO_UID`, and parses positional `exec-system` arguments without `flag.FlagSet`.
 * **Interspersed flag parsing**: parses standard `flag.FlagSet` flags before and after positional arguments while handling `"--"` flag values without mistaking them for the `"--"` terminator.
-* **Verified self-update**: fetches GitHub latest releases, compares strict `MAJOR.MINOR.PATCH` semver, enforces HTTPS and size caps, verifies SHA-256 manifests, and replaces binaries atomically.
+* **Verified self-update**: fetches GitHub latest releases, also past the API's anonymous request limit, compares strict `MAJOR.MINOR.PATCH` semver, enforces HTTPS and size caps, verifies SHA-256 manifests, and replaces binaries atomically.
 * **Zero runtime dependencies**: pure Go standard library only (`CGO_ENABLED=0`), organized as flat leaf packages.
 
 ## Installation

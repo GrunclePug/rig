@@ -305,9 +305,17 @@ func New(cfg Config) (*Updater, error) {
 	return &Updater{cfg: cfg, client: client}, nil
 }
 
-// Latest fetches and validates the latest GitHub release metadata.
+// Latest fetches and validates the latest GitHub release metadata. GitHub's API
+// takes 60 anonymous requests an hour from an address; past that, the release
+// comes from the website instead, and lists only the configured assets.
 func (u *Updater) Latest(ctx context.Context) (*Release, error) {
 	data, err := u.fetch(ctx, u.cfg.ReleaseURL)
+	var status *statusError
+	if errors.As(err, &status) && (status.code == http.StatusForbidden || status.code == http.StatusTooManyRequests) {
+		if rel, webErr := u.latestFromWebsite(ctx); webErr == nil {
+			return rel, nil
+		}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("selfupdate: fetch release: %w", err)
 	}
@@ -319,6 +327,38 @@ func (u *Updater) Latest(ctx context.Context) (*Release, error) {
 		return nil, fmt.Errorf("selfupdate: latest release has unexpected tag %q", rel.TagName)
 	}
 	return &rel, nil
+}
+
+// latestFromWebsite reads the latest release's tag off the website's redirect
+// to it.
+func (u *Updater) latestFromWebsite(ctx context.Context) (*Release, error) {
+	repo, api := strings.CutPrefix(u.cfg.ReleaseURL, "https://api.github.com/repos/")
+	repo, latest := strings.CutSuffix(repo, "/releases/latest")
+	if !api || !latest || strings.Count(repo, "/") != 1 {
+		return nil, fmt.Errorf("%s is not GitHub's", u.cfg.ReleaseURL)
+	}
+	releases := "https://github.com/" + repo + "/releases/"
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, releases+"latest", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", u.cfg.UserAgent)
+	client := *u.client
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body.Close()
+	_, tag, ok := strings.Cut(resp.Header.Get("Location"), "/releases/tag/")
+	rel := &Release{TagName: tag}
+	if _, valid := rel.Version(); !ok || !valid {
+		return nil, fmt.Errorf("%slatest: %s to %q", releases, resp.Status, resp.Header.Get("Location"))
+	}
+	for _, name := range []string{u.cfg.AssetName, u.cfg.ChecksumsName} {
+		rel.Assets = append(rel.Assets, Asset{Name: name, URL: releases + "download/" + tag + "/" + name})
+	}
+	return rel, nil
 }
 
 // Check fetches the latest release and compares it against currentVersion.
@@ -477,7 +517,7 @@ func (u *Updater) fetch(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", rawURL, resp.Status)
+		return nil, &statusError{url: rawURL, code: resp.StatusCode, status: resp.Status}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, u.cfg.MaxBytes+1))
 	if err != nil {
@@ -488,3 +528,11 @@ func (u *Updater) fetch(ctx context.Context, rawURL string) ([]byte, error) {
 	}
 	return data, nil
 }
+
+// statusError is an answer other than 200.
+type statusError struct {
+	url, status string
+	code        int
+}
+
+func (e *statusError) Error() string { return e.url + ": " + e.status }

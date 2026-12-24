@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -466,4 +467,61 @@ func TestHTTPSHardeningAndLimits(t *testing.T) {
 			t.Fatalf("binary = %q, want %q", got, bin)
 		}
 	})
+}
+
+type roundTrip func(*http.Request) *http.Response
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }
+
+// TestRateLimited gets a release past the API's request limit.
+func TestRateLimited(t *testing.T) {
+	const binary = "new binary"
+	for _, tt := range []struct {
+		name, api, location string
+		apiStatus           int
+		wantErr             string
+	}{
+		{"forbidden", GitHubLatestURL("o", "app"), "https://github.com/o/app/releases/tag/v1.2.3", http.StatusForbidden, ""},
+		{"too many", GitHubLatestURL("o", "app"), "https://github.com/o/app/releases/tag/v1.2.3", http.StatusTooManyRequests, ""},
+		{"no release", GitHubLatestURL("o", "app"), "https://github.com/o/app/releases", http.StatusForbidden, "403"},
+		{"odd tag", GitHubLatestURL("o", "app"), "https://github.com/o/app/releases/tag/nightly", http.StatusForbidden, "403"},
+		{"not found", GitHubLatestURL("o", "app"), "https://github.com/o/app/releases/tag/v1.2.3", http.StatusNotFound, "404"},
+		{"not GitHub's", "https://example.com/latest", "https://github.com/o/app/releases/tag/v1.2.3", http.StatusForbidden, "403"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			answer := func(r *http.Request) *http.Response {
+				status, body, header := http.StatusNotFound, "", http.Header{}
+				switch r.URL.String() {
+				case tt.api:
+					status = tt.apiStatus
+				case "https://github.com/o/app/releases/latest":
+					status = http.StatusFound
+					header.Set("Location", tt.location)
+				case "https://github.com/o/app/releases/download/v1.2.3/app":
+					status, body = http.StatusOK, binary
+				case "https://github.com/o/app/releases/download/v1.2.3/SHA256SUMS":
+					status, body = http.StatusOK, shaHex(binary)+"  app\n"
+				}
+				return &http.Response{StatusCode: status, Status: fmt.Sprint(status, " ", http.StatusText(status)),
+					Header: header, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+			}
+			u, err := New(Config{ReleaseURL: tt.api, AssetName: "app", HTTPClient: &http.Client{Transport: roundTrip(answer)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			rel, err := u.Latest(t.Context())
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("got %v, %v", rel, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, _, err := u.Download(t.Context(), rel); err != nil || string(got) != binary {
+				t.Errorf("got %q, %v", got, err)
+			}
+		})
+	}
 }
